@@ -2,8 +2,6 @@ import asyncio
 import os
 import uuid
 from datetime import datetime, timezone, timedelta
-# Replaced external network clients (`requests` and live-server `httpx` URLs)
-# with in-process ASGI clients (`AsyncClient` + `ASGITransport` and FastAPI's `TestClient`).
 import pytest
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
@@ -24,9 +22,6 @@ if not TEST_DATABASE_URL or "reservation_test_db" not in TEST_DATABASE_URL.lower
 engine = create_engine(TEST_DATABASE_URL)
 SessionLocalTest = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
-# Removed `BASE_URL = "http://127.0.0.1:8001"` because requests now execute directly in-process against `app` without needing a separate Uvicorn server.
-# Added an `autouse=True` pytest fixture that overrides FastAPI's `get_db` dependency for every test in this file. Every concurrent request opens its own
-# independent `SessionLocalTest()` connection to `reservation_test_db`, preserving real PostgreSQL `SELECT ... FOR UPDATE` row-locking behavior without manual env vars.
 @pytest.fixture(autouse=True)
 def override_app_db():
     def _get_test_db():
@@ -47,7 +42,7 @@ def create_available_seat():
         event = Event(
             name="Concurrency Test Event",
             venue="Test Venue",
-            start_time=datetime.now(timezone.utc),
+            start_time=datetime.now(),
         )
         db.add(event)
         db.commit()
@@ -73,7 +68,7 @@ def create_event_with_seats(number_of_seats=10):
         event = Event(
             name="Multi Seat Concurrency Test",
             venue="Test Venue",
-            start_time=datetime.now(timezone.utc),
+            start_time=datetime.now(),
         )
         db.add(event)
         db.commit()
@@ -113,9 +108,6 @@ async def send_reservation(client, event_id, seat_id):
 
 async def run_same_seat_test():
     event_id, seat_id = create_available_seat()
-
-    #Replaced `base_url=BASE_URL` and TCP connection `limits` with
-    # `ASGITransport(app=app)` so concurrent coroutines call FastAPI in-process.
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="http://test",
@@ -134,7 +126,6 @@ def test_concurrent_requests_for_same_seat():
 async def run_multiple_seats_test():
     event_id, seat_ids = create_event_with_seats(10)
 
-    #Switched to `ASGITransport(app=app)` (removed TCP `limits` and `BASE_URL`).
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="http://test",
